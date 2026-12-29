@@ -12,6 +12,8 @@
 <meta property="og:image" content="https://ebsatplay.github.io/atplay/assets/og.jpg">
 <link rel="icon" href="assets/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="preconnect" href="https://script.google.com">
+<link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 <link rel="stylesheet" href="site.css" data-site>
 <link rel="stylesheet" href="admin.css">
 </head>
@@ -19,6 +21,7 @@
 <div id="site"></div>
 <div id="admin" hidden></div>
 <script src="config.js"></script>
+<script>/* 화면을 그리는 동안 최신 메뉴를 미리 요청 */ if (CONFIG.API_URL) { EARLY = fetch(CONFIG.API_URL + "?action=site").then(function (r) { return r.json(); }); EARLY.catch(function () {}); }</script>
 <script src="seed.js"></script>
 <script src="app.js"></script>
 </body>

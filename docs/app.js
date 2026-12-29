@@ -25,7 +25,10 @@ function src(s, w) {
   s = String(s || '');
   if (LOCAL[s]) return LOCAL[s];
   if (/^drive:[\w-]+$/.test(s)) return 'https://drive.google.com/thumbnail?id=' + s.slice(6) + '&sz=w' + (w || 1600);
-  if (/^assets\//.test(s)) return (window.INLINE && window.INLINE[s.slice(7)]) || CFG.ASSETS + s.slice(7);
+  if (/^assets\//.test(s)) {
+    if (window.INLINE) return window.INLINE[s.slice(7)] || '';
+    return CFG.ASSETS + (w && w <= 1000 && /(-g\d+|^assets\/covers\/.+)\.webp$/.test(s) ? 's/' : '') + s.slice(7); // s 폴더: 목록·갤러리용 작은 사진
+  }
   return /^(https:\/\/|data:image\/)/.test(s) ? s : '';
 }
 function ytId(u) {
@@ -41,7 +44,12 @@ function gapOf(b) { return b.gap === undefined || b.gap === null ? (b.type === '
 /* ───────── 방문자 화면 (미리보기도 같은 코드로 그린다) ───────── */
 function Site(win, root, opt) {
   var doc = win.document, e = maker(doc), data = [], route = 'home', gals = [];
-  function pic(s, alt, w, cls) { return e('img', { src: src(s, w), alt: alt || '', class: cls, loading: 'lazy', referrerpolicy: 'no-referrer' }); }
+  function pic(s, alt, w, cls, first) {
+    var im = e('img', { alt: alt || '', class: cls, loading: first ? 'eager' : 'lazy', fetchpriority: first ? 'high' : null, decoding: 'async', referrerpolicy: 'no-referrer' });
+    im.onload = function () { im.classList.add('ok'); }; // 받는 동안에는 반짝이는 자리 표시
+    im.onerror = function () { im.onerror = function () { im.classList.add('ok'); }; var full = src(s, 1600); if (full && im.getAttribute('src') !== full) im.src = full; else im.classList.add('ok'); };
+    im.src = src(s, w); return im;
+  }
   function dim(im, x) { if (x.w && x.h) { im.width = x.w; im.height = x.h; } return im; }
   function zoom(items, i) {
     var im = e('img', {}), d = e('dialog', { class: 'box', 'aria-label': '사진 크게 보기' });
@@ -66,10 +74,10 @@ function Site(win, root, opt) {
     if (z > 0 && rows[z].length === 1) { if (rows[z - 1].length > 2) rows[z].unshift(rows[z - 1].pop()); else if (rows[z - 1].length === 2) rows[z - 1].push(rows.pop()[0]); }
     rows.slice(0, -1).forEach(function (r) { r[r.length - 1].after(e('i')); });
   }
-  function block(b, name) {
+  function block(b, name, first) {
     if (b.type === 'image') {
       if (!b.src) return null;
-      var im = pic(b.src, b.alt || name, 1600), inner = im;
+      var im = pic(b.src, b.alt || name, 1600, '', first), inner = im;
       dim(im, b);
       if (b.srcMobile) { inner = e('picture', {}, e('source', { media: '(max-width:760px)', srcset: src(b.srcMobile, 1200) }), im); }
       return e('button', { class: 'shot', 'aria-label': (b.alt || name) + ' 크게 보기', onclick: function () { zoom([b], 0); } }, inner);
@@ -83,21 +91,24 @@ function Site(win, root, opt) {
     var v = e('div', { class: 'video' });
     v.append(e('button', { 'aria-label': name + ' 영상 재생', onclick: function () {
       if (opt.preview || win.location.protocol === 'file:' || !/^https?:/.test(location.protocol)) { window.open('https://www.youtube.com/watch?v=' + id, '_blank', 'noopener'); return; }
-      v.replaceChildren(e('iframe', { src: 'https://www.youtube.com/embed/' + id + '?rel=0&autoplay=1', title: name + ' 영상', allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen', referrerpolicy: 'strict-origin-when-cross-origin', allowfullscreen: true }));
+      v.classList.add('load'); v.replaceChildren(e('iframe', { src: 'https://www.youtube.com/embed/' + id + '?rel=0&autoplay=1', title: name + ' 영상', allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen', referrerpolicy: 'strict-origin-when-cross-origin', allowfullscreen: true }));
     } }, e('img', { src: 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg', alt: '' })));
     return v;
   }
+  /* 메뉴에 마우스를 올리면 그 페이지의 첫 이미지를 미리 받아 둔다 */
+  var warmed = {};
+  function warm(p) { var b = p.blocks[0]; if (opt.preview || warmed[p.id] || !b || !b.src) return; warmed[p.id] = 1; var i = new Image(); i.referrerPolicy = 'no-referrer'; i.src = src(b.src, 1600); }
   function render() {
     var list = data.filter(function (p) { return p.status === 'public'; }), cur = list.find(function (p) { return p.id === route; });
     if (!cur && route !== 'list') { route = 'home'; cur = list.find(function (p) { return p.id === 'home'; }) || list[0]; }
     gals = [];
-    var menu = e('ul', { class: 'menu', id: 'menu' }, list.map(function (p) { return e('li', {}, e('button', { text: p.name, 'aria-current': cur === p && 'page', onclick: function () { go(p.id); } })); }));
+    var menu = e('ul', { class: 'menu', id: 'menu' }, list.map(function (p) { return e('li', {}, e('button', { text: p.name, 'aria-current': cur === p && 'page', onpointerenter: function () { warm(p); }, ontouchstart: function () { warm(p); }, onclick: function () { go(p.id); } })); }));
     var main = e('main', { class: 'main' });
     if (route === 'list') main.append(e('div', { class: 'covers' }, list.map(function (p) {
       return e('button', { class: p.cover ? '' : 'blank', onclick: function () { go(p.id); } }, p.cover && pic(p.cover, '', 800), p.coverHover && pic(p.coverHover, '', 800, 'over'), e('span', { text: p.name }));
     })));
     else {
-      cur.blocks.forEach(function (b) { var x = block(b, cur.name); if (x) { x.classList.add('gap'); x.style.setProperty('--gap', gapOf(b)); main.append(x); } });
+      cur.blocks.forEach(function (b, k) { var x = block(b, cur.name, k < 2); if (x) { x.classList.add('gap'); x.style.setProperty('--gap', gapOf(b)); main.append(x); } });
       if (!cur.blocks.length) main.append(e('p', { class: 'empty', text: '아직 등록된 이미지가 없습니다.' }));
     }
     main.append(e('footer', { class: 'foot' }, e('button', { class: 'up', text: '↑  Back to Top', onclick: function () { win.scrollTo({ top: 0, behavior: 'smooth' }); } }),
@@ -167,13 +178,28 @@ async function raw(action, q) {
   catch (e) { throw new Error('구글에 연결하지 못했습니다. 인터넷 연결과 배포 설정(액세스 권한: 모든 사용자)을 확인해 주세요.'); }
   try { return await res.json(); } catch (e) { throw new Error('구글에서 알 수 없는 답이 왔습니다. 배포 주소를 확인해 주세요.'); }
 }
-async function api(action, q) {
-  var r = await raw(action, q);
+var DOING = { login: '비밀번호를 확인하는 중', admin: '자료를 불러오는 중', save: '저장하는 중', status: '저장하는 중', order: '순서를 저장하는 중', draft: '임시저장하는 중', dropDraft: '임시저장을 지우는 중', version: '그때 화면을 불러오는 중', restore: '되돌리는 중', addAuthor: '이름을 등록하는 중', dropAuthor: '이름을 빼는 중', password: '비밀번호를 바꾸는 중', setting: '저장하는 중', note: '기록하는 중' };
+var busyEl = null, busyN = 0, lastBtn = null;
+document.addEventListener('click', function (v) { lastBtn = v.target.closest && v.target.closest('button'); }, true);
+/* 처리하는 동안 화면을 덮어 다시 눌리지 않게 하고, 무엇을 하는지 보여 준다 */
+function busy(text) {
+  busyN++; var b = lastBtn, open = document.querySelectorAll('dialog[open]');
+  if (busyEl) busyEl.remove();
+  busyEl = h('div', { class: 'busy' }, h('div', { class: 'busybox', role: 'status' }, h('span', { class: 'ring' }), h('b', { text: text + '…' }), h('small', { text: '' })));
+  (open[open.length - 1] || document.body).append(busyEl);
+  var me = busyEl, slow = setTimeout(function () { me.querySelector('small').textContent = '구글에서 답을 기다리고 있습니다. 창을 닫지 마세요.'; }, 5000);
+  if (b) b.classList.add('wait');
+  return function () { clearTimeout(slow); if (b) b.classList.remove('wait'); me.remove(); busyN--; if (busyEl === me) busyEl = null; };
+}
+document.addEventListener('keydown', function (v) { if (busyN && (v.key === 'Enter' || v.key === ' ' || v.key === 'Escape')) { v.preventDefault(); v.stopPropagation(); } }, true);
+async function api(action, q, quiet) {
+  var end = DOING[action] && !quiet ? busy(DOING[action]) : null, r;
+  try { r = await raw(action, q); } finally { if (end) end(); }
   if (r.error === 'login') { if (!await login('로그인 시간이 끝났습니다. 다시 로그인하면 작업이 이어집니다.')) throw new Error('로그인이 필요합니다.'); return api(action, q); }
   if (r.error) throw new Error(r.error);
   return r;
 }
-async function loadSite() { if (DEMO) return Demo.site(); var r = await (await fetch(CFG.API_URL + '?action=site')).json(); if (!r.projects) throw new Error('자료 없음'); return r.projects; }
+async function loadSite() { if (DEMO) return Demo.site(); var r = await (window.EARLY || fetch(CFG.API_URL + '?action=site').then(function (x) { return x.json(); })); window.EARLY = null; if (!r.projects) throw new Error('자료 없음'); return r.projects; }
 
 /* ───────── 이미지 줄이기·올리기 ───────── */
 async function prepare(file, max) {
@@ -188,22 +214,27 @@ async function prepare(file, max) {
   return out;
 }
 async function upload(files, max, single) {
-  var out = [], i, j;
+  var out = [];
   files = Array.from(files).filter(function (f) { return /^image\//.test(f.type); }).sort(function (a, b) { return a.name.localeCompare(b.name, 'ko', { numeric: true }); });
   if (!files.length) { toast('이미지 파일을 골라 주세요.'); return out; }
   if (single) files = files.slice(0, 1);
-  try {
-    for (i = 0; i < files.length; i++) {
-      toast('이미지 올리는 중… ' + (i + 1) + ' / ' + files.length, true);
-      var parts = await prepare(files[i], max);
-      for (j = 0; j < parts.length; j++) {
-        var r = await api('upload', { mime: 'image/jpeg', name: files[i].name.replace(/\.\w+$/, '') + (parts.length > 1 ? '-' + (j + 1) : '') + '.jpg', data: parts[j].url.split(',')[1] });
+  var end = busy('이미지 올리는 중 0 / ' + files.length), label = busyEl.querySelector('b'), slots = [], next = 0, done = 0;
+  async function worker() {
+    while (next < files.length) {
+      var k = next++, parts = await prepare(files[k], max); slots[k] = [];
+      for (var j = 0; j < parts.length; j++) {
+        var r = await api('upload', { mime: 'image/jpeg', name: files[k].name.replace(/\.\w+$/, '') + (parts.length > 1 ? '-' + (j + 1) : '') + '.jpg', data: parts[j].url.split(',')[1] });
         if (/^drive:/.test(r.src)) LOCAL[r.src] = parts[j].url;
-        var o = { src: r.src, w: parts[j].w, h: parts[j].h, alt: '' }; if (j < parts.length - 1) o.join = true; out.push(o); // join: 긴 이미지를 나눈 조각이라 다음 조각과 붙어야 함
+        var o = { src: r.src, w: parts[j].w, h: parts[j].h, alt: '' }; if (j < parts.length - 1) o.join = true; slots[k].push(o); // join: 긴 이미지를 나눈 조각이라 다음 조각과 붙어야 함
       }
+      label.textContent = '이미지 올리는 중 ' + (++done) + ' / ' + files.length + '…';
     }
+  }
+  try {
+    await Promise.all([worker(), worker(), worker()]);
+    slots.forEach(function (x) { out = out.concat(x); });
     toast('이미지 ' + files.length + '장을 넣었습니다.');
-  } catch (e) { toast(e.message); }
+  } catch (e) { out = []; toast(e.message); } finally { end(); }
   return out;
 }
 
@@ -221,11 +252,13 @@ function dialog(title, body, okText, ok, extra) {
   });
 }
 function ask(title, text, okText) { return dialog(title, h('p', { text: text }), okText); }
+var FRESH = null;
 function login(msg) {
+  if (!DEMO) fetch(CFG.API_URL).catch(function () { /* 구글 쪽을 미리 깨워 둔다 */ });
   var i = h('input', { type: 'password', id: 'pw', autocomplete: 'current-password' });
   return dialog('관리자 로그인', [h('p', { class: 'sub', text: msg || '비밀번호를 입력하면 메뉴와 상세페이지를 관리할 수 있습니다.' }), h('label', { for: 'pw', text: '비밀번호' }), i], '들어가기', async function () {
     if (!i.value) return '비밀번호를 입력해 주세요.';
-    var r = await raw('login', { password: i.value }); if (r.error) { i.select(); return r.error; } setToken(r.token);
+    var end = busy(DOING.login), r; try { r = await raw('login', { password: i.value }); } finally { end(); } if (r.error) { i.select(); return r.error; } setToken(r.token); if (r.data) FRESH = r.data; // 로그인하면서 자료까지 한 번에 받는다
   });
 }
 /* 지금 작업하는 사람: 로그인하면 한 번 고르고, 저장할 때 자동으로 들어간다 */
@@ -253,7 +286,15 @@ function sign(title, note, okText, act, extra) {
     var a = sel.value === NEW ? nw.value.trim() : sel.value; if (!a) return '작성자 이름을 입력해 주세요.'; setWho(a); return act(a, ta.value.trim());
   }, extra);
 }
-function apply(r) { DB = r; site.set(DB.projects); }
+function apply(r) { DB = r; remember(); site.set(DB.projects); }
+/* 새로고침해도 바로 열리도록 이 탭에 자료를 잠깐 보관하고, 뒤에서 최신으로 바꾼다 */
+function remember() { try { if (!DEMO) { sessionStorage.setItem('atplay-db', JSON.stringify(DB)); localStorage.setItem('atplay-site', JSON.stringify(DB.projects.filter(function (p) { return p.status === 'public'; }))); } } catch (e) { /* 무시 */ } }
+function recall() { try { return DEMO ? null : JSON.parse(sessionStorage.getItem('atplay-db')); } catch (e) { return null; } }
+async function refresh() {
+  var was = DB, bar = h('div', { class: 'thin', role: 'status', 'aria-label': '최신 자료 확인 중' }); document.body.append(bar);
+  try { var r = await api('admin', null, true); if (DB === was && JSON.stringify(r) !== JSON.stringify(was)) { apply(r); if (!edit && !root.hidden && !document.querySelector('dialog[open]')) draw(); } } catch (e) { toast(e.message); }
+  bar.remove();
+}
 
 /* PC·휴대폰 크기로 보여 주는 창 */
 function frameDialog(label, closed) {
@@ -298,7 +339,7 @@ function draw() {
   var tabs = [['menus', '메뉴 관리'], ['history', '히스토리'], ['settings', '설정'], ['dev', '소스 수정'], ['help', '사용법']];
   var y = window.scrollY;
   root.replaceChildren(h('div', { class: 'bar' }, h('strong', { text: 'at play 관리자' }), tabs.map(function (t) { return h('button', { text: t[1], 'aria-current': tab === t[0] && 'page', onclick: async function () { if (await leave()) { tab = t[0]; draw(); window.scrollTo(0, 0); } } }); }),
-    h('span', { class: 'sp' }), h('button', { id: 'who', class: 'who', title: '작업자 바꾸기', text: whoText(), onclick: chooseWho }), h('button', { text: '사이트 보기', onclick: async function () { if (await leave()) location.hash = '#/home'; } }), h('button', { text: '로그아웃', onclick: async function () { if (await leave()) { setToken(''); setWho(''); DB = null; location.hash = '#/home'; } } })),
+    h('span', { class: 'sp' }), h('button', { id: 'who', class: 'who', title: '작업자 바꾸기', text: whoText(), onclick: chooseWho }), h('button', { text: '사이트 보기', onclick: async function () { if (await leave()) location.hash = '#/home'; } }), h('button', { text: '로그아웃', onclick: async function () { if (await leave()) { setToken(''); setWho(''); DB = null; try { sessionStorage.removeItem('atplay-db'); } catch (e) { /* 무시 */ } location.hash = '#/home'; } } })),
     DEMO ? h('div', { class: 'demo', text: '연습 모드입니다. 저장한 내용은 지금 쓰는 브라우저에만 남고 실제 사이트는 바뀌지 않습니다.' }) : '',
     h('div', { class: 'pg' }, edit ? editor() : { menus: menus, history: history, settings: settings, dev: devTab, help: help }[tab]()));
   if (edit) wireEditor(); if (!edit && tab === 'menus') wireMenus();
@@ -359,7 +400,7 @@ function editor() {
       p.blocks.length > 1 ? h('div', { class: 'gapline all' }, h('label', { for: 'gapAll', text: '전체 여백 한 번에 맞추기' }), h('select', { id: 'gapAll', onchange: function (v) { if (v.target.value === '') return; var n = Number(v.target.value); p.blocks.forEach(function (b) { if (!b.join) b.gap = n; }); touch(true); } }, h('option', { value: '', text: '각각 다르게' }), GAPS.map(function (x) { return h('option', { value: x[0], text: x[1] + (x[0] ? ' (' + x[0] + 'px)' : '') }); }))) : '', blks,
       h('div', { class: 'drop', id: 'drop' }, h('div', { text: '여기에 상세 이미지를 끌어다 놓거나 아래에서 고르세요.' }), h('div', { class: 'sub', text: '가로 1575px 권장. 이미지 속 본문 글자는 56px 이상이어야 휴대폰에서 잘 보입니다.' }),
         h('div', { class: 'act' }, picker('+ 상세 이미지', true, addImages, 'b go'), picker('+ 사진 묶음', true, async function (f) { var r = await upload(f, 1600); if (r.length) { p.blocks.push({ type: 'gallery', per: 0, gap: 40, items: r }); touch(true); } }, 'b'), h('button', { class: 'b', text: '+ 유튜브 영상', onclick: function () { p.blocks.push({ type: 'video', gap: 40, url: '' }); touch(true); var a = document.querySelectorAll('#blks .yt'); a[a.length - 1].focus(); } })))),
-    h('div', { class: 'foot2' }, h('button', { class: 'b', text: '임시저장', onclick: async function () { try { DB = await api('draft', { project: Object.assign(clone(p), { version: edit.base }) }); dirty = false; toast('임시저장했습니다. 사이트에는 아직 보이지 않습니다.'); } catch (e) { toast(e.message); } } }), h('span', { class: 'sp' }), h('button', { class: 'b', id: 'pv', text: '미리보기', onclick: function () { if (check()) preview(p); } }), h('button', { class: 'b go', id: 'save', text: '저장하기', onclick: function () { save(false); } }))];
+    h('div', { class: 'foot2' }, h('button', { class: 'b', text: '임시저장', onclick: async function () { try { apply(await api('draft', { project: Object.assign(clone(p), { version: edit.base }) })); dirty = false; toast('임시저장했습니다. 사이트에는 아직 보이지 않습니다.'); } catch (e) { toast(e.message); } } }), h('span', { class: 'sp' }), h('button', { class: 'b', id: 'pv', text: '미리보기', onclick: function () { if (check()) preview(p); } }), h('button', { class: 'b go', id: 'save', text: '저장하기', onclick: function () { save(false); } }))];
 }
 async function addImages(f) { var r = await upload(f, 1600); if (r.length) { r.forEach(function (x) { edit.p.blocks.push(Object.assign({ type: 'image', gap: x.join ? 0 : 40 }, x)); }); touch(true); } }
 function blk(b, i, all) {
@@ -569,15 +610,14 @@ function devTab() {
   var url = h('input', { id: 'gem', value: gem || '', placeholder: 'https://notebook.google.com/notebook/…' });
   var G = gemInfo();
   function prompt(cont) {
-    if (G.note) return dev.ask.trim(); // 규칙과 소스는 노트북에 들어 있다
     var log = DB.history.filter(function (x) { return x.action === '소스 수정'; }).slice(0, 8).map(function (x) { return '- ' + when(x.at) + ' ' + x.author + ': ' + x.note; });
     return (G.gem ? '' : GEM_RULES + '\n\n---\n\n') + (log.length ? '[지금까지의 소스 수정 기록]\n' + log.join('\n') + '\n\n' : '') + '[요청' + (lastAuthor ? ' - ' + lastAuthor : '') + ']\n' + dev.ask.trim() +
       '\n\n첨부한 atplay-source.txt 가 지금 사이트의 최신 소스입니다. ' + (cont ? '앞에서 나눈 대화는 참고만 하고, 코드는 반드시 이번에 첨부한 소스를 기준으로 고쳐 주세요. ' : '') + '정해진 형식(파일: / SEARCH / REPLACE)으로 답해 주세요. 사이트를 새로 만들거나 실행하지 말고 채팅 답변으로만 답해 주세요.';
   }
   async function send(cont) {
     if (!dev.ask.trim()) { toast('바꾸고 싶은 내용을 먼저 적어 주세요.'); askBox.focus(); return; }
-    var ok = await copy(prompt(cont)); if (!G.note) save2('atplay-source.txt', bundle()); visit(cont ? G.url : G.fresh);
-    toast(ok ? (G.note ? '요청을 복사했습니다. 열린 노트북 채팅창에 붙여 넣으세요.' : '요청문을 복사했습니다. Gemini 에 붙여 넣고 소스 파일을 첨부하세요.') : '복사가 막혀 있습니다. [요청문 보기]에서 직접 복사하세요.');
+    var ok = await copy(prompt(cont)); save2('atplay-source.txt', bundle()); visit(cont ? G.url : G.fresh);
+    toast(ok ? '요청문을 복사했습니다. Gemini 에 붙여 넣고 소스 파일을 첨부하세요.' : '복사가 막혀 있습니다. [요청문 보기]에서 직접 복사하세요.');
   }
   var setup = h('details', { class: 'card' }, h('summary', { text: G.note ? '개발 도우미 노트북 연결됨 (주소 바꾸기)' : gem ? 'Gemini 대화방 연결됨 (주소 바꾸기)' : '개발 도우미 노트북 연결하기' }),
     h('p', { class: 'sub', style: 'margin-top:12px', text: '규칙과 소스를 넣어 둔 노트북의 공유 링크를 저장하면, 어느 구글 계정이든 버튼 하나로 도우미를 열어 각자 채팅할 수 있습니다. 비워 두면 새 Gemini 채팅이 열리고 소스 파일을 직접 첨부해야 합니다.' }),
@@ -589,6 +629,7 @@ function devTab() {
       : [h('b', { text: '바뀌는 파일: ' + Object.keys(r.cnt).map(function (f) { return f + ' ' + r.cnt[f] + '곳'; }).join(', ') }), r.hosts.length ? h('p', { class: 'err', text: '새 외부 주소가 들어 있습니다: ' + r.hosts.join(', ') + '. 요청한 내용이 아니라면 적용하지 마세요.' }) : '',
         dev.errs.length ? [h('p', { class: 'err', text: '시험 중 오류: ' + dev.errs[0] }), again(dev.errs)] : '', h('div', { class: 'act', style: 'justify-content:flex-start;margin-top:10px' }, h('button', { class: 'b go', id: 'try', text: '시험해 보기', onclick: function () { trial(r.files); } }))]);
   function again(list) { return h('button', { class: 'b s', text: '이 문제를 Gemini 에게 보낼 글로 복사', onclick: async function () { await copy('방금 준 코드를 적용하니 문제가 생겼습니다.\n' + list.map(function (x) { return '- ' + x; }).join('\n') + '\n첨부한 최신 소스를 다시 확인하고, 처음부터 정해진 형식으로 전체 수정안을 다시 써 주세요.'); toast('복사했습니다. Gemini 대화창에 붙여 넣으세요.'); } }); }
+  function about() { if (!G.note && dev.ask.trim()) return dev.ask.trim().slice(0, 200); return dev.paste.split(/```|\n\s*파일\s*:|<<<<<<</)[0].replace(/[*#`]/g, '').replace(/\batplay-source\.txt\b/g, '').replace(/\s+/g, ' ').trim().slice(0, 200); }
   /* 파일 하나를 깃허브 어디에 어떻게 넣는지 알려 주는 카드 */
   function applyCard(f, i, all) {
     var sp = r.spots.filter(function (x) { return x.file === f; }), st = h('span', { class: 'sub', role: 'status' });
@@ -606,12 +647,14 @@ function devTab() {
         } }), st)));
   }
   return [h('div', { class: 'hd' }, h('h1', { text: '소스 수정 (Gemini)' })), h('p', { class: 'sub', text: '메뉴, 이미지, 문구는 [메뉴 관리]에서 고치면 됩니다. 이 화면은 디자인이나 기능 자체를 바꿀 때만 쓰세요. Gemini 앱을 직접 열어 쓰는 방식이라 API 요금이 생기지 않습니다.' }), setup,
-    h('section', { class: 'card' }, h('h2', { text: '1. Gemini 에게 부탁하기' }), h('label', { for: 'ask', text: '무엇을 어떻게 바꾸고 싶나요?' }), askBox, h('p', { class: 'sub', style: 'margin:10px 0', text: G.note ? '버튼을 누르면 요청이 복사되고 노트북이 열립니다. 채팅창에 붙여 넣고(Ctrl+V) 보내세요. 소스 파일은 첨부하지 않아도 됩니다.' : '버튼을 누르면 규칙이 담긴 요청문이 복사되고, 소스 파일(atplay-source.txt)이 내려받아지고, Gemini 가 열립니다. Gemini 대화창에 요청문을 붙여 넣고(Ctrl+V) 소스 파일을 첨부해 보내세요.' }), G.chat ? h('p', { class: 'sub', style: 'margin:0 0 12px', text: '답이 느려지거나 예전 코드를 섞어 말하면 [새 대화로 묻기]를 쓰고, 새 대화의 주소를 위에 다시 저장하세요. 지금까지의 소스 수정 기록은 요청문에 함께 들어갑니다.' }) : '',
-      h('div', { class: 'act', style: 'justify-content:flex-start' }, G.chat ? [h('button', { class: 'b go', id: 'toGem', text: '공용 대화방에서 이어서 묻기', onclick: function () { send(true); } }), h('button', { class: 'b', id: 'toNew', text: '새 대화로 묻기', onclick: function () { send(false); } })] : h('button', { class: 'b go', id: 'toGem', text: G.note ? '요청 복사하고 도우미 열기' : '요청문 복사하고 Gemini 열기', onclick: function () { send(false); } }),
+    G.note ? h('section', { class: 'card' }, h('h2', { text: '1. 개발 도우미에게 부탁하기' }), h('p', { class: 'sub', style: 'margin:8px 0 14px', text: '버튼을 누르면 규칙과 소스가 들어 있는 도우미 채팅창이 열립니다. 바꾸고 싶은 내용을 거기에 바로 적으면 됩니다. 구글 계정은 어느 것이든 괜찮습니다.' }),
+      h('button', { class: 'b go', id: 'toGem', text: '개발 도우미 열기', onclick: function () { visit(G.url); } }), h('p', { class: 'sub', style: 'margin:16px 0 0', text: '이렇게 물어보세요: "휴대폰에서 메뉴 글자를 조금 더 크게 해 주세요", "상세페이지 맨 아래에 다음 사업으로 가는 버튼을 넣어 주세요"' })) :
+    h('section', { class: 'card' }, h('h2', { text: '1. Gemini 에게 부탁하기' }), h('label', { for: 'ask', text: '무엇을 어떻게 바꾸고 싶나요?' }), askBox, h('p', { class: 'sub', style: 'margin:10px 0', text: '버튼을 누르면 규칙이 담긴 요청문이 복사되고, 소스 파일(atplay-source.txt)이 내려받아지고, Gemini 가 열립니다. Gemini 대화창에 요청문을 붙여 넣고(Ctrl+V) 소스 파일을 첨부해 보내세요.' }), G.chat ? h('p', { class: 'sub', style: 'margin:0 0 12px', text: '답이 느려지거나 예전 코드를 섞어 말하면 [새 대화로 묻기]를 쓰고, 새 대화의 주소를 위에 다시 저장하세요. 지금까지의 소스 수정 기록은 요청문에 함께 들어갑니다.' }) : '',
+      h('div', { class: 'act', style: 'justify-content:flex-start' }, G.chat ? [h('button', { class: 'b go', id: 'toGem', text: '공용 대화방에서 이어서 묻기', onclick: function () { send(true); } }), h('button', { class: 'b', id: 'toNew', text: '새 대화로 묻기', onclick: function () { send(false); } })] : h('button', { class: 'b go', id: 'toGem', text: '요청문 복사하고 Gemini 열기', onclick: function () { send(false); } }),
         h('button', { class: 'b', text: '요청문 보기', onclick: function () { var t = h('textarea', { rows: 12, readonly: true, 'aria-label': '요청문' }); t.value = prompt(G.chat); dialog('요청문', t, '복사', async function () { await copy(t.value); }); } }))),
     h('section', { class: 'card' }, h('h2', { text: '2. 받은 답을 시험하기' }), h('label', { for: 'paste', text: 'Gemini 의 답 전체' }), pasteBox, h('div', { class: 'act', style: 'justify-content:flex-start;margin-top:10px' }, h('button', { class: 'b', id: 'chk', text: '답 확인하기', onclick: function () { dev.errs = []; dev.out = patch(dev.paste); draw(); } })), res),
     h('section', { class: 'card' }, h('h2', { text: '3. 실제 사이트에 반영하기' }), r && !r.errs.length && !dev.errs.length ? [h('p', { class: 'sub', text: '아래 파일을 위에서부터 하나씩 반영하세요. 부서 공용 깃허브 계정으로 로그인되어 있어야 합니다.' }), Object.keys(r.files).map(applyCard),
-        h('div', { class: 'act', style: 'justify-content:flex-start;margin-top:14px' }, G.note ? h('button', { class: 'b', text: '노트북용 새 소스 받기', onclick: function () { var keep = SRC; SRC = Object.assign({}, SRC, r.files); save2('atplay-source.txt', bundle()); SRC = keep; toast('반영한 뒤 노트북의 예전 소스를 지우고 이 파일로 바꿔 넣으세요.'); } }) : '', h('button', { class: 'b', text: '히스토리에 기록 남기기', onclick: function () { sign('소스 수정 기록', '소스 수정 (' + Object.keys(r.files).join(', ') + ')' + (dev.ask.trim() ? ': ' + dev.ask.trim().slice(0, 200) : ''), '기록', async function (au, note) { apply(await api('note', { author: au, note: note })); toast('히스토리에 남겼습니다.'); }); } }))]
+        h('div', { class: 'act', style: 'justify-content:flex-start;margin-top:14px' }, G.note ? h('button', { class: 'b', text: '노트북용 새 소스 받기', onclick: function () { var keep = SRC; SRC = Object.assign({}, SRC, r.files); save2('atplay-source.txt', bundle()); SRC = keep; toast('반영한 뒤 노트북의 예전 소스를 지우고 이 파일로 바꿔 넣으세요.'); } }) : '', h('button', { class: 'b', text: '히스토리에 기록 남기기', onclick: function () { sign('소스 수정 기록', '소스 수정 (' + Object.keys(r.files).join(', ') + ')' + (about() ? ': ' + about() : ''), '기록', async function (au, note) { apply(await api('note', { author: au, note: note })); toast('히스토리에 남겼습니다.'); }); } }))]
       : h('p', { class: 'sub', text: '2번에서 답을 확인하고 문제가 없으면 반영 버튼이 나타납니다.' }), h('p', { style: 'margin:16px 0 0' }, '문제가 생겼나요? ', h('button', { class: 'b s', text: '깃허브 변경 기록 열기', onclick: function () { visit(gitUrl('commits')); } }), h('span', { class: 'sub', text: ' 이전 버전의 코드를 다시 붙여 넣으면 되돌릴 수 있습니다.' })))];
 }
 
@@ -622,7 +665,9 @@ async function onHash() {
   var r = here();
   if (r === 'admin') {
     if (!root.hidden) return;
-    try { if (!token && !await login()) { location.hash = '#/home'; return; } DB = await api('admin'); site.set(DB.projects); } catch (e) { toast(e.message); location.hash = '#/home'; return; }
+    try { if (!token && !await login()) { location.hash = '#/home'; return; } if (FRESH) { DB = FRESH; FRESH = null; }
+      else { DB = recall(); if (DB) refresh(); else DB = await api('admin'); }
+      remember(); site.set(DB.projects); } catch (e) { toast(e.message); location.hash = '#/home'; return; }
     root.hidden = false; siteRoot.hidden = true; tab = 'menus'; edit = null; draw(); window.scrollTo(0, 0); document.title = 'at play 관리자'; if (!lastAuthor) chooseWho();
   } else {
     if (edit && dirty && !await leave()) { location.hash = '#/admin'; return; }
