@@ -17,7 +17,7 @@ img{display:block;max-width:100%}
 .menu button{color:#858585;line-height:20px;overflow-wrap:anywhere}
 .menu button:hover,.menu [aria-current]{color:#111}
 .burger{display:none}
-.main{flex:1;min-width:0;min-height:80vh}
+.main{flex:1;min-width:0;min-height:80vh;overflow-x:clip}
 .shot{display:block;width:100%;cursor:zoom-in}
 .shot img{width:100%;height:auto;background:#f4f4f4}
 .video{position:relative;aspect-ratio:16/9;background:#191919}
