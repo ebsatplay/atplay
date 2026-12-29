@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>at play</title>
+<meta name="description" content="EBS의 IP와 교육전문성을 담은 아이들의 놀이를 위한 공간브랜드 at play">
+<meta property="og:title" content="at play">
+<meta property="og:image" content="https://ebsatplay.github.io/atplay/assets/og.jpg">
+<link rel="icon" href="assets/favicon-32.png">
+<style>
+/* 표지: 원본 영상이 생기면 assets/cover.mp4 로 올리세요. 자동으로 사진 대신 재생됩니다. */
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;grid-template-columns:1fr 1fr;font:16px/1.65 -apple-system,"Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR","Malgun Gothic",sans-serif;color:#6f6f6f;word-break:keep-all}
+main{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:40px 24px;text-align:center}
+main img{width:300px;max-width:70vw}
+p{margin:0 0 26px}
+a{padding:9px 31px;border-radius:30px;background:#222;color:#fff;font-weight:700;font-size:14px;text-decoration:none}
+a:hover{background:#0874b8}a:focus-visible{outline:3px solid #0874b8;outline-offset:3px}
+.pics{position:relative;overflow:hidden;background:#333}
+.pics>*{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.pics img{opacity:0;animation:f 20s infinite}
+.pics img:nth-child(1){opacity:1;animation-delay:-1s}.pics img:nth-child(2){animation-delay:4s}.pics img:nth-child(3){animation-delay:9s}.pics img:nth-child(4){animation-delay:14s}
+@keyframes f{0%{opacity:0}5%,25%{opacity:1}31%,100%{opacity:0}}
+@media(max-width:760px){body{grid-template-columns:1fr;grid-template-rows:auto 1fr}main{padding:56px 20px}.pics{min-height:46vh}}
+@media(prefers-reduced-motion:reduce){.pics img{animation:none}}
+</style>
+</head>
+<body>
+<main>
+  <img src="assets/logo.png" alt="at play EBS">
+  <p>EBS의 IP와 교육전문성을 담은<br>아이들의 놀이를 위한 공간브랜드</p>
+  <p>"놀이를 넘어(Beyond Play), 아이들의 미래를 디자인하는 가치"</p>
+  <a href="index.html">ENTER</a>
+</main>
+<div class="pics" aria-hidden="true">
+  <img src="assets/work01-g04.webp" alt=""><img src="assets/work02-g08.webp" alt=""><img src="assets/work03-g02.webp" alt=""><img src="assets/work01-g07.webp" alt="">
+  <video src="assets/cover.mp4" autoplay muted loop playsinline onerror="this.remove()"></video>
+</div>
+</body>
+</html>
